@@ -4,7 +4,6 @@ import { useState, useEffect, useCallback, useRef } from "react";
 const COLS = 10;
 const ROWS = 20;
 const EMPTY = 0;
-const CELL_SIZE = 28;
 
 const TETROMINOES = {
   I: { shape: [[1, 1, 1, 1]], color: "#0ea5e9" },
@@ -175,13 +174,27 @@ function lineScore(lines) {
   return [0, 100, 300, 500, 800][lines] ?? 0;
 }
 
+// ── hooks ──────────────────────────────────────────────────────────────────
+function useWindowSize() {
+  const [size, setSize] = useState({
+    w: window.innerWidth,
+    h: window.innerHeight,
+  });
+  useEffect(() => {
+    const h = () => setSize({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener("resize", h);
+    return () => window.removeEventListener("resize", h);
+  }, []);
+  return size;
+}
+
 // ── Cell ───────────────────────────────────────────────────────────────────
-function Cell({ color, ghost, T }) {
+function Cell({ color, ghost, T, cs }) {
   return (
     <div
       style={{
-        width: CELL_SIZE,
-        height: CELL_SIZE,
+        width: cs,
+        height: cs,
         boxSizing: "border-box",
         border: `1px solid ${!color && !ghost ? T.cellBorder : ghost ? T.border : "rgba(255,255,255,0.2)"}`,
         borderRadius: 2,
@@ -211,10 +224,9 @@ function Cell({ color, ghost, T }) {
 }
 
 // ── MiniPiece ──────────────────────────────────────────────────────────────
-function MiniPiece({ pieceKey }) {
-  if (!pieceKey) return <div style={{ height: 48 }} />;
+function MiniPiece({ pieceKey, cs = 20 }) {
+  if (!pieceKey) return <div style={{ height: cs * 2 + 4 }} />;
   const { shape, color } = TETROMINOES[pieceKey];
-  const cs = 20;
   return (
     <div
       style={{
@@ -246,8 +258,8 @@ function MiniPiece({ pieceKey }) {
   );
 }
 
-// ── Board ──────────────────────────────────────────────────────────────────
-function BoardView({ board, piece, gY, T }) {
+// ── BoardView ──────────────────────────────────────────────────────────────
+function BoardView({ board, piece, gY, T, cs }) {
   const cells = board.map((r) => [...r]);
   if (piece && gY !== null) {
     piece.shape.forEach((row, dy) =>
@@ -280,7 +292,7 @@ function BoardView({ board, piece, gY, T }) {
     <div
       style={{
         display: "grid",
-        gridTemplateColumns: `repeat(${COLS}, ${CELL_SIZE}px)`,
+        gridTemplateColumns: `repeat(${COLS}, ${cs}px)`,
         border: `2px solid ${T.border}`,
         borderRadius: 6,
         boxShadow: T.shadow,
@@ -295,6 +307,7 @@ function BoardView({ board, piece, gY, T }) {
             color={cell === "__ghost__" ? null : cell || null}
             ghost={cell === "__ghost__"}
             T={T}
+            cs={cs}
           />
         )),
       )}
@@ -303,29 +316,29 @@ function BoardView({ board, piece, gY, T }) {
 }
 
 // ── StatCard ───────────────────────────────────────────────────────────────
-function StatCard({ label, value, T, accent }) {
+function StatCard({ label, value, T, accent, small }) {
   return (
     <div
       style={{
         background: accent ? T.scoreCard : T.surface,
         border: `1px solid ${accent ? T.accent + "44" : T.border}`,
         borderRadius: 8,
-        padding: "10px 14px",
+        padding: small ? "6px 10px" : "10px 14px",
       }}
     >
       <div
         style={{
-          fontSize: 8,
+          fontSize: small ? 7 : 8,
           letterSpacing: 3,
           color: T.textDim,
-          marginBottom: 3,
+          marginBottom: 2,
         }}
       >
         {label}
       </div>
       <div
         style={{
-          fontSize: 15,
+          fontSize: small ? 12 : 15,
           fontWeight: 800,
           color: accent ? T.accent : T.text,
           textShadow: accent ? `0 0 10px ${T.accent}55` : "none",
@@ -448,11 +461,205 @@ function ThemeToggle({ theme, setTheme, T }) {
   );
 }
 
+// ── TouchBtn — hold to repeat ──────────────────────────────────────────────
+function TouchBtn({ icon, label, onClick, accent, repeat, btnW, btnH, T }) {
+  const timerRef = useRef(null);
+  const timeoutRef = useRef(null);
+  const [active, setActive] = useState(false);
+
+  const start = (e) => {
+    e.preventDefault();
+    setActive(true);
+    onClick();
+    navigator.vibrate?.(6);
+    if (repeat) {
+      timeoutRef.current = setTimeout(() => {
+        timerRef.current = setInterval(() => {
+          onClick();
+          navigator.vibrate?.(3);
+        }, 80);
+      }, 260);
+    }
+  };
+  const stop = () => {
+    setActive(false);
+    clearTimeout(timeoutRef.current);
+    clearInterval(timerRef.current);
+  };
+
+  useEffect(
+    () => () => {
+      clearTimeout(timeoutRef.current);
+      clearInterval(timerRef.current);
+    },
+    [],
+  );
+
+  return (
+    <button
+      onPointerDown={start}
+      onPointerUp={stop}
+      onPointerLeave={stop}
+      onPointerCancel={stop}
+      style={{
+        width: btnW,
+        height: btnH,
+        borderRadius: 14,
+        border: `2px solid ${active ? T.accent : accent ? T.accent + "88" : T.border}`,
+        background: active
+          ? accent
+            ? T.accent
+            : T.surfaceHover
+          : accent
+            ? T.accentBg
+            : T.surface,
+        color: active
+          ? accent
+            ? T.bg
+            : T.accent
+          : accent
+            ? T.accent
+            : T.textMid,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 3,
+        cursor: "pointer",
+        WebkitTapHighlightColor: "transparent",
+        touchAction: "none",
+        userSelect: "none",
+        transition: "background 0.06s, color 0.06s, border-color 0.06s",
+        boxShadow: active
+          ? `0 0 22px ${T.accent}55`
+          : accent
+            ? `0 2px 10px ${T.accent}22`
+            : "none",
+        fontFamily: "inherit",
+      }}
+    >
+      <span style={{ fontSize: Math.round(btnH * 0.38), lineHeight: 1 }}>
+        {icon}
+      </span>
+      <span
+        style={{ fontSize: 7, letterSpacing: 2, fontWeight: 700, opacity: 0.6 }}
+      >
+        {label}
+      </span>
+    </button>
+  );
+}
+
+// ── TouchControls ──────────────────────────────────────────────────────────
+function TouchControls({
+  moveLeft,
+  moveRight,
+  softDrop,
+  hardDrop,
+  rotateCW,
+  rotateCCW,
+  T,
+  boardW,
+}) {
+  const gap = 7;
+  const btnW = Math.floor((boardW - gap * 2) / 3);
+  const btnH = Math.max(52, Math.min(66, Math.floor(btnW * 0.56)));
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap,
+        width: boardW,
+        marginTop: 8,
+      }}
+    >
+      {/* Row 1: CCW | Rotate CW | Hard Drop */}
+      <div style={{ display: "flex", gap }}>
+        <TouchBtn
+          icon="↺"
+          label="CCW"
+          onClick={rotateCCW}
+          accent={false}
+          repeat={false}
+          btnW={btnW}
+          btnH={btnH}
+          T={T}
+        />
+        <TouchBtn
+          icon="↻"
+          label="ROTATE"
+          onClick={rotateCW}
+          accent
+          repeat={false}
+          btnW={btnW}
+          btnH={btnH}
+          T={T}
+        />
+        <TouchBtn
+          icon="⬇"
+          label="DROP"
+          onClick={hardDrop}
+          accent
+          repeat={false}
+          btnW={btnW}
+          btnH={btnH}
+          T={T}
+        />
+      </div>
+      {/* Row 2: Left | Soft Drop | Right */}
+      <div style={{ display: "flex", gap }}>
+        <TouchBtn
+          icon="◀"
+          label="LEFT"
+          onClick={moveLeft}
+          accent={false}
+          repeat
+          btnW={btnW}
+          btnH={btnH}
+          T={T}
+        />
+        <TouchBtn
+          icon="▼"
+          label="SOFT"
+          onClick={softDrop}
+          accent={false}
+          repeat
+          btnW={btnW}
+          btnH={btnH}
+          T={T}
+        />
+        <TouchBtn
+          icon="▶"
+          label="RIGHT"
+          onClick={moveRight}
+          accent={false}
+          repeat
+          btnW={btnW}
+          btnH={btnH}
+          T={T}
+        />
+      </div>
+    </div>
+  );
+}
+
 // ── Main ───────────────────────────────────────────────────────────────────
 export default function Tetris() {
   const [theme, setTheme] = useState("dark");
   const T = THEMES[theme];
 
+  const { w: winW, h: winH } = useWindowSize();
+  const isMobile = winW < 640;
+
+  // Adaptive cell size: fit both width & height on mobile
+  const csFromW = Math.floor((Math.min(winW, 520) - 28) / COLS);
+  const csFromH = Math.floor((winH - 248) / ROWS); // 248px for header+stats+controls
+  const cs = isMobile ? Math.max(16, Math.min(csFromW, csFromH)) : 28;
+  const boardPxW = cs * COLS;
+
+  // ── game state ────────────────────────────────────────────────────────
   const [board, setBoard] = useState(emptyBoard);
   const [piece, setPiece] = useState(null);
   const [nextKey, setNextKey] = useState(null);
@@ -485,41 +692,31 @@ export default function Tetris() {
   const timeTimer = useRef(null);
   const cdTimer = useRef(null);
 
-  // Lock a piece, clear lines, spawn next
+  // ── lock piece ────────────────────────────────────────────────────────
   const doLock = useCallback((b, p) => {
     const merged = merge(b, p);
     const { board: nb, cleared } = clearLines(merged);
-
     setDanger(nb.slice(0, 4).some((row) => row.some((c) => c !== EMPTY)));
-
     const newCombo = cleared > 0 ? R.current.combo + 1 : 0;
     setCombo(newCombo);
-
     const comboBonus = newCombo > 1 ? (newCombo - 1) * 50 : 0;
-    // Score only from line clears
     const pts = cleared > 0 ? lineScore(cleared) + comboBonus : 0;
     const newScore = R.current.score + pts;
-    // Every 100 score = 1 level
     const newLevel = Math.min(100, Math.floor(newScore / 100) + 1);
     const newLines = R.current.lines + cleared;
-
     if (pts > 0) setFloatPts({ pts, ts: Date.now() });
     if (cleared > 0) {
       setFlash(true);
       setTimeout(() => setFlash(false), 200);
     }
-
     setScore(newScore);
     if (newScore > R.current.highScore) setHighScore(newScore);
     setLines(newLines);
     setLevel(newLevel);
     setBoard(nb);
-
     const nk = R.current.nextKey;
     const np = { key: nk, ...TETROMINOES[nk], x: 3, y: 0 };
-    const upcoming = randomPiece();
-    setNextKey(upcoming.key);
-
+    setNextKey(randomPiece().key);
     if (!isValid(nb, np)) {
       setPhase("gameover");
       clearInterval(dropTimer.current);
@@ -562,12 +759,10 @@ export default function Tetris() {
     setFloatPts(null);
     setPhase("countdown");
     setCountdown(3);
-
     const p = randomPiece(),
       n = randomPiece();
     setNextKey(n.key);
     setPiece(p);
-
     let c = 3;
     cdTimer.current = setInterval(() => {
       c--;
@@ -593,58 +788,88 @@ export default function Tetris() {
     }
   }, [startDrop]);
 
-  // Keyboard
+  // ── action functions (keyboard + touch shared) ────────────────────────
+  const moveLeft = useCallback(() => {
+    const { phase: ph, board: b, piece: p } = R.current;
+    if (ph !== "playing" || !p) return;
+    if (isValid(b, p, -1, 0)) setPiece((prev) => ({ ...prev, x: prev.x - 1 }));
+  }, []);
+
+  const moveRight = useCallback(() => {
+    const { phase: ph, board: b, piece: p } = R.current;
+    if (ph !== "playing" || !p) return;
+    if (isValid(b, p, 1, 0)) setPiece((prev) => ({ ...prev, x: prev.x + 1 }));
+  }, []);
+
+  const softDrop = useCallback(() => {
+    const { phase: ph, board: b, piece: p } = R.current;
+    if (ph !== "playing" || !p) return;
+    if (isValid(b, p, 0, 1)) setPiece((prev) => ({ ...prev, y: prev.y + 1 }));
+  }, []);
+
+  const hardDrop = useCallback(() => {
+    const { phase: ph, board: b, piece: p } = R.current;
+    if (ph !== "playing" || !p) return;
+    let dy = 0;
+    while (isValid(b, p, 0, dy + 1)) dy++;
+    doLock(b, { ...p, y: p.y + dy });
+    clearInterval(dropTimer.current);
+    startDrop();
+  }, [doLock, startDrop]);
+
+  const rotateCW = useCallback(() => {
+    const { phase: ph, board: b, piece: p } = R.current;
+    if (ph !== "playing" || !p) return;
+    const r = rotateMat(p.shape);
+    for (const k of [0, -1, 1, -2, 2]) {
+      if (isValid(b, { ...p, shape: r }, k, 0)) {
+        setPiece((prev) => ({ ...prev, shape: r, x: prev.x + k }));
+        return;
+      }
+    }
+  }, []);
+
+  const rotateCCW = useCallback(() => {
+    const { phase: ph, board: b, piece: p } = R.current;
+    if (ph !== "playing" || !p) return;
+    const r = rotateMat(rotateMat(rotateMat(p.shape)));
+    for (const k of [0, 1, -1, 2, -2]) {
+      if (isValid(b, { ...p, shape: r }, k, 0)) {
+        setPiece((prev) => ({ ...prev, shape: r, x: prev.x + k }));
+        return;
+      }
+    }
+  }, []);
+
+  // ── keyboard ──────────────────────────────────────────────────────────
   useEffect(() => {
     const onKey = (e) => {
-      const { phase: ph, board: b, piece: p } = R.current;
+      const { phase: ph } = R.current;
       if (e.key === "p" || e.key === "P" || e.key === "Escape") {
         if (ph === "playing" || ph === "paused") {
           pauseGame();
           return;
         }
       }
-      if (ph !== "playing" || !p) return;
-
-      const rotCW = () => {
-        const r = rotateMat(p.shape);
-        for (const k of [0, -1, 1, -2, 2]) {
-          if (isValid(b, { ...p, shape: r }, k, 0)) {
-            setPiece((prev) => ({ ...prev, shape: r, x: prev.x + k }));
-            return;
-          }
-        }
-      };
-      const rotCCW = () => {
-        const r = rotateMat(rotateMat(rotateMat(p.shape)));
-        for (const k of [0, 1, -1, 2, -2]) {
-          if (isValid(b, { ...p, shape: r }, k, 0)) {
-            setPiece((prev) => ({ ...prev, shape: r, x: prev.x + k }));
-            return;
-          }
-        }
-      };
-
+      if (ph !== "playing") return;
       switch (e.key) {
         case "ArrowLeft":
         case "a":
         case "A":
           e.preventDefault();
-          if (isValid(b, p, -1, 0))
-            setPiece((prev) => ({ ...prev, x: prev.x - 1 }));
+          moveLeft();
           break;
         case "ArrowRight":
         case "d":
         case "D":
           e.preventDefault();
-          if (isValid(b, p, 1, 0))
-            setPiece((prev) => ({ ...prev, x: prev.x + 1 }));
+          moveRight();
           break;
         case "ArrowDown":
         case "s":
         case "S":
           e.preventDefault();
-          if (isValid(b, p, 0, 1))
-            setPiece((prev) => ({ ...prev, y: prev.y + 1 }));
+          softDrop();
           break;
         case "ArrowUp":
         case "w":
@@ -652,20 +877,16 @@ export default function Tetris() {
         case "x":
         case "X":
           e.preventDefault();
-          rotCW();
+          rotateCW();
           break;
         case "z":
         case "Z":
           e.preventDefault();
-          rotCCW();
+          rotateCCW();
           break;
         case " ":
           e.preventDefault();
-          let dy = 0;
-          while (isValid(b, p, 0, dy + 1)) dy++;
-          doLock(b, { ...p, y: p.y + dy });
-          clearInterval(dropTimer.current);
-          startDrop();
+          hardDrop();
           break;
         default:
           break;
@@ -673,7 +894,19 @@ export default function Tetris() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pauseGame, doLock, startDrop]);
+  }, [pauseGame, moveLeft, moveRight, softDrop, hardDrop, rotateCW, rotateCCW]);
+
+  // ── mobile viewport meta ──────────────────────────────────────────────
+  useEffect(() => {
+    let vp = document.querySelector('meta[name="viewport"]');
+    if (!vp) {
+      vp = document.createElement("meta");
+      vp.name = "viewport";
+      document.head.appendChild(vp);
+    }
+    vp.content =
+      "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no";
+  }, []);
 
   useEffect(
     () => () => {
@@ -684,12 +917,398 @@ export default function Tetris() {
     [],
   );
 
+  // ── computed ──────────────────────────────────────────────────────────
   const gY = piece && phase === "playing" ? ghostY(board, piece) : null;
   const levelPct = score % 100;
   const fmt = (s) =>
     `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
   const W = 156;
 
+  const CSS = `
+    @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&display=swap');
+    @keyframes pulse  { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.7;transform:scale(0.93)} }
+    @keyframes flashIn{ 0%{opacity:1} 100%{opacity:0} }
+    @keyframes danger { 0%,100%{box-shadow:none} 50%{box-shadow:0 0 24px rgba(239,68,68,0.35)} }
+    @keyframes floatUp{ 0%{opacity:1;transform:translateY(0)} 100%{opacity:0;transform:translateY(-44px)} }
+    @keyframes slideUp{ from{transform:translateY(14px);opacity:0} to{transform:translateY(0);opacity:1} }
+    * { box-sizing:border-box; }
+    html,body { overscroll-behavior:none; -webkit-overflow-scrolling:touch; }
+    button { outline:none; }
+  `;
+
+  // ── shared: overlays ──────────────────────────────────────────────────
+  const Overlays = () => (
+    <>
+      {phase === "idle" && (
+        <Overlay T={T}>
+          <div
+            style={{
+              fontSize: isMobile ? 24 : 32,
+              fontWeight: 900,
+              letterSpacing: 8,
+              color: T.accent,
+              textShadow: `0 0 20px ${T.accent}88`,
+              marginBottom: 6,
+            }}
+          >
+            TETRIX
+          </div>
+          <div
+            style={{
+              color: T.textDim,
+              fontSize: 9,
+              letterSpacing: 3,
+              marginBottom: 24,
+            }}
+          >
+            100 LEVELS · SCORE-BASED
+          </div>
+          <OBtn onClick={startGame} T={T}>
+            START GAME
+          </OBtn>
+        </Overlay>
+      )}
+      {phase === "countdown" && (
+        <Overlay T={T}>
+          <div
+            style={{
+              fontSize: isMobile ? 56 : 80,
+              fontWeight: 900,
+              color: T.accent,
+              textShadow: `0 0 40px ${T.accent}`,
+              animation: "pulse 0.9s ease-in-out infinite",
+            }}
+          >
+            {countdown}
+          </div>
+          <div
+            style={{
+              color: T.textDim,
+              fontSize: 11,
+              letterSpacing: 4,
+              marginTop: 8,
+            }}
+          >
+            GET READY
+          </div>
+        </Overlay>
+      )}
+      {phase === "paused" && (
+        <Overlay T={T}>
+          <div
+            style={{
+              fontSize: isMobile ? 20 : 26,
+              fontWeight: 900,
+              letterSpacing: 6,
+              color: T.accent,
+              marginBottom: 6,
+            }}
+          >
+            PAUSED
+          </div>
+          <div
+            style={{
+              color: T.textMid,
+              fontSize: 9,
+              letterSpacing: 2,
+              marginBottom: 22,
+            }}
+          >
+            SCORE: {score.toLocaleString()} · LVL {level}
+          </div>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+              alignItems: "center",
+            }}
+          >
+            <OBtn onClick={pauseGame} T={T}>
+              ▶ RESUME
+            </OBtn>
+            <OBtn onClick={startGame} T={T} secondary small>
+              ↺ RESTART
+            </OBtn>
+          </div>
+        </Overlay>
+      )}
+      {phase === "gameover" && (
+        <Overlay T={T}>
+          <div
+            style={{
+              fontSize: isMobile ? 16 : 20,
+              fontWeight: 900,
+              letterSpacing: 4,
+              color: T.danger,
+              marginBottom: 4,
+            }}
+          >
+            GAME OVER
+          </div>
+          <div
+            style={{
+              color: T.textDim,
+              fontSize: 8,
+              letterSpacing: 3,
+              marginBottom: 4,
+            }}
+          >
+            FINAL SCORE
+          </div>
+          <div
+            style={{
+              fontSize: isMobile ? 26 : 30,
+              fontWeight: 900,
+              color: T.accent,
+              marginBottom: 2,
+              textShadow: `0 0 14px ${T.accent}88`,
+            }}
+          >
+            {score.toLocaleString()}
+          </div>
+          <div
+            style={{
+              color: T.textMid,
+              fontSize: 9,
+              letterSpacing: 2,
+              marginBottom: 20,
+            }}
+          >
+            LVL {level} · {lines} LINES · {fmt(totalTime)}
+          </div>
+          <OBtn onClick={startGame} T={T}>
+            PLAY AGAIN
+          </OBtn>
+        </Overlay>
+      )}
+    </>
+  );
+
+  // ── shared: board element ─────────────────────────────────────────────
+  const BoardEl = () => (
+    <div style={{ position: "relative" }}>
+      <BoardView board={board} piece={piece} gY={gY} T={T} cs={cs} />
+      {flash && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 6,
+            borderRadius: 6,
+            background: T.flashColor,
+            pointerEvents: "none",
+            animation: "flashIn 0.2s ease forwards",
+          }}
+        />
+      )}
+      {floatPts && (
+        <div
+          key={floatPts.ts}
+          style={{
+            position: "absolute",
+            top: 20,
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 8,
+            pointerEvents: "none",
+            color: T.accent,
+            fontWeight: 900,
+            fontSize: 22,
+            textShadow: `0 0 10px ${T.accent}`,
+            animation: "floatUp 1.2s ease forwards",
+          }}
+        >
+          +{floatPts.pts}
+        </div>
+      )}
+      <Overlays />
+    </div>
+  );
+
+  // ════════════════════════════════════════════════
+  // ── MOBILE LAYOUT ────────────────────────────────
+  // ════════════════════════════════════════════════
+  if (isMobile) {
+    return (
+      <div
+        style={{
+          height: "100dvh",
+          background: T.bg,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          fontFamily: "'Orbitron','Courier New',monospace",
+          userSelect: "none",
+          touchAction: "none",
+          overflow: "hidden",
+          transition: "background 0.3s ease",
+        }}
+      >
+        <style>{CSS}</style>
+
+        {/* ── Mobile Header ── */}
+        <div
+          style={{
+            width: "100%",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "10px 14px 6px",
+            flexShrink: 0,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 14,
+              fontWeight: 900,
+              letterSpacing: 5,
+              color: T.accent,
+              textShadow: `0 0 14px ${T.accent}66`,
+            }}
+          >
+            ✦ TETRIX
+          </div>
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            {(phase === "playing" || phase === "paused") && (
+              <IconBtn
+                onClick={pauseGame}
+                title={phase === "playing" ? "Pause" : "Resume"}
+                T={T}
+              >
+                {phase === "playing" ? "⏸" : "▶"}
+              </IconBtn>
+            )}
+            <ThemeToggle theme={theme} setTheme={setTheme} T={T} />
+          </div>
+        </div>
+
+        {/* ── Mobile Stats Row ── */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr 1fr auto",
+            gap: 6,
+            width: boardPxW,
+            marginBottom: 6,
+            flexShrink: 0,
+          }}
+        >
+          <StatCard
+            label="SCORE"
+            value={score.toLocaleString()}
+            T={T}
+            accent
+            small
+          />
+          <StatCard label="LEVEL" value={level} T={T} small />
+          <StatCard label="LINES" value={lines} T={T} small />
+          {/* Next piece box */}
+          <div
+            style={{
+              background: T.surface,
+              border: `1px solid ${T.border}`,
+              borderRadius: 8,
+              padding: "5px 8px",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              minWidth: 48,
+            }}
+          >
+            <div
+              style={{
+                fontSize: 6,
+                letterSpacing: 2,
+                color: T.textDim,
+                marginBottom: 4,
+                fontWeight: 700,
+              }}
+            >
+              NEXT
+            </div>
+            <MiniPiece pieceKey={nextKey} cs={12} />
+          </div>
+        </div>
+
+        {/* ── Alerts: combo / danger ── */}
+        {(combo > 1 || danger) && (
+          <div
+            style={{
+              display: "flex",
+              gap: 6,
+              marginBottom: 5,
+              width: boardPxW,
+              flexShrink: 0,
+            }}
+          >
+            {combo > 1 && (
+              <div
+                style={{
+                  background: T.accentBg,
+                  border: `1px solid ${T.accent}44`,
+                  borderRadius: 6,
+                  padding: "3px 8px",
+                  color: T.accent2,
+                  fontSize: 8,
+                  letterSpacing: 2,
+                  fontWeight: 700,
+                  animation: "pulse 0.5s ease-in-out infinite",
+                  flex: 1,
+                  textAlign: "center",
+                }}
+              >
+                🔥 COMBO ×{combo}
+              </div>
+            )}
+            {danger && (
+              <div
+                style={{
+                  background: T.dangerBg,
+                  border: `1px solid ${T.danger}55`,
+                  borderRadius: 6,
+                  padding: "3px 8px",
+                  color: T.danger,
+                  fontSize: 8,
+                  letterSpacing: 2,
+                  fontWeight: 700,
+                  animation: "pulse 0.6s ease-in-out infinite",
+                  flex: 1,
+                  textAlign: "center",
+                }}
+              >
+                ⚠ DANGER
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── Board ── */}
+        <div style={{ flexShrink: 0 }}>
+          <BoardEl />
+        </div>
+
+        {/* ── Touch Controls ── */}
+        <div style={{ flexShrink: 0, paddingBottom: 6 }}>
+          <TouchControls
+            moveLeft={moveLeft}
+            moveRight={moveRight}
+            softDrop={softDrop}
+            hardDrop={hardDrop}
+            rotateCW={rotateCW}
+            rotateCCW={rotateCCW}
+            T={T}
+            boardW={boardPxW}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  // ════════════════════════════════════════════════
+  // ── DESKTOP LAYOUT (unchanged) ───────────────────
+  // ════════════════════════════════════════════════
   return (
     <div
       style={{
@@ -705,15 +1324,7 @@ export default function Tetris() {
         padding: "12px 0",
       }}
     >
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&display=swap');
-        @keyframes pulse  { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.7;transform:scale(0.93)} }
-        @keyframes flashIn{ 0%{opacity:1} 100%{opacity:0} }
-        @keyframes danger { 0%,100%{box-shadow:none} 50%{box-shadow:0 0 24px rgba(239,68,68,0.35)} }
-        @keyframes floatUp{ 0%{opacity:1;transform:translateY(0)} 100%{opacity:0;transform:translateY(-44px)} }
-        @keyframes slideUp{ from{transform:translateY(14px);opacity:0} to{transform:translateY(0);opacity:1} }
-        * { box-sizing:border-box; } button { outline:none; }
-      `}</style>
+      <style>{CSS}</style>
 
       {/* Top bar */}
       <div
@@ -774,7 +1385,6 @@ export default function Tetris() {
           <StatCard label="BEST" value={highScore.toLocaleString()} T={T} />
           <StatCard label="LINES" value={lines} T={T} />
           <StatCard label="TIME" value={fmt(totalTime)} T={T} />
-
           {combo > 1 && (
             <div
               style={{
@@ -793,8 +1403,6 @@ export default function Tetris() {
               🔥 COMBO ×{combo}
             </div>
           )}
-
-          {/* Controls */}
           <div
             style={{
               background: T.surface,
@@ -842,191 +1450,7 @@ export default function Tetris() {
         </div>
 
         {/* BOARD */}
-        <div style={{ position: "relative" }}>
-          <BoardView board={board} piece={piece} gY={gY} T={T} />
-
-          {flash && (
-            <div
-              style={{
-                position: "absolute",
-                inset: 0,
-                zIndex: 6,
-                borderRadius: 6,
-                background: T.flashColor,
-                pointerEvents: "none",
-                animation: "flashIn 0.2s ease forwards",
-              }}
-            />
-          )}
-
-          {floatPts && (
-            <div
-              key={floatPts.ts}
-              style={{
-                position: "absolute",
-                top: 20,
-                left: "50%",
-                transform: "translateX(-50%)",
-                zIndex: 8,
-                pointerEvents: "none",
-                color: T.accent,
-                fontWeight: 900,
-                fontSize: 22,
-                textShadow: `0 0 10px ${T.accent}`,
-                animation: "floatUp 1.2s ease forwards",
-              }}
-            >
-              +{floatPts.pts}
-            </div>
-          )}
-
-          {phase === "idle" && (
-            <Overlay T={T}>
-              <div
-                style={{
-                  fontSize: 32,
-                  fontWeight: 900,
-                  letterSpacing: 8,
-                  color: T.accent,
-                  textShadow: `0 0 20px ${T.accent}88`,
-                  marginBottom: 6,
-                }}
-              >
-                TETRIX
-              </div>
-              <div
-                style={{
-                  color: T.textDim,
-                  fontSize: 9,
-                  letterSpacing: 3,
-                  marginBottom: 24,
-                }}
-              >
-                100 LEVELS · SCORE-BASED
-              </div>
-              <OBtn onClick={startGame} T={T}>
-                START GAME
-              </OBtn>
-            </Overlay>
-          )}
-
-          {phase === "countdown" && (
-            <Overlay T={T}>
-              <div
-                style={{
-                  fontSize: 80,
-                  fontWeight: 900,
-                  color: T.accent,
-                  textShadow: `0 0 40px ${T.accent}`,
-                  animation: "pulse 0.9s ease-in-out infinite",
-                }}
-              >
-                {countdown}
-              </div>
-              <div
-                style={{
-                  color: T.textDim,
-                  fontSize: 11,
-                  letterSpacing: 4,
-                  marginTop: 8,
-                }}
-              >
-                GET READY
-              </div>
-            </Overlay>
-          )}
-
-          {phase === "paused" && (
-            <Overlay T={T}>
-              <div
-                style={{
-                  fontSize: 26,
-                  fontWeight: 900,
-                  letterSpacing: 6,
-                  color: T.accent,
-                  marginBottom: 6,
-                }}
-              >
-                PAUSED
-              </div>
-              <div
-                style={{
-                  color: T.textMid,
-                  fontSize: 9,
-                  letterSpacing: 2,
-                  marginBottom: 22,
-                }}
-              >
-                SCORE: {score.toLocaleString()} · LVL {level}
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 10,
-                  alignItems: "center",
-                }}
-              >
-                <OBtn onClick={pauseGame} T={T}>
-                  ▶ RESUME
-                </OBtn>
-                <OBtn onClick={startGame} T={T} secondary small>
-                  ↺ RESTART
-                </OBtn>
-              </div>
-            </Overlay>
-          )}
-
-          {phase === "gameover" && (
-            <Overlay T={T}>
-              <div
-                style={{
-                  fontSize: 20,
-                  fontWeight: 900,
-                  letterSpacing: 4,
-                  color: T.danger,
-                  marginBottom: 4,
-                }}
-              >
-                GAME OVER
-              </div>
-              <div
-                style={{
-                  color: T.textDim,
-                  fontSize: 8,
-                  letterSpacing: 3,
-                  marginBottom: 4,
-                }}
-              >
-                FINAL SCORE
-              </div>
-              <div
-                style={{
-                  fontSize: 30,
-                  fontWeight: 900,
-                  color: T.accent,
-                  marginBottom: 2,
-                  textShadow: `0 0 14px ${T.accent}88`,
-                }}
-              >
-                {score.toLocaleString()}
-              </div>
-              <div
-                style={{
-                  color: T.textMid,
-                  fontSize: 9,
-                  letterSpacing: 2,
-                  marginBottom: 20,
-                }}
-              >
-                LVL {level} · {lines} LINES · {fmt(totalTime)}
-              </div>
-              <OBtn onClick={startGame} T={T}>
-                PLAY AGAIN
-              </OBtn>
-            </Overlay>
-          )}
-        </div>
+        <BoardEl />
 
         {/* RIGHT */}
         <div
@@ -1037,7 +1461,6 @@ export default function Tetris() {
             gap: 10,
           }}
         >
-          {/* Level card */}
           <div
             style={{
               background: T.levelCard,
@@ -1097,7 +1520,6 @@ export default function Tetris() {
             </div>
           </div>
 
-          {/* Next piece */}
           <div
             style={{
               background: T.surface,
@@ -1117,11 +1539,10 @@ export default function Tetris() {
               NEXT PIECE
             </div>
             <div style={{ display: "flex", justifyContent: "center" }}>
-              <MiniPiece pieceKey={nextKey} />
+              <MiniPiece pieceKey={nextKey} cs={20} />
             </div>
           </div>
 
-          {/* Speed */}
           <div
             style={{
               background: T.surface,
@@ -1175,7 +1596,6 @@ export default function Tetris() {
             </div>
           )}
 
-          {/* Scoring guide */}
           <div
             style={{
               background: T.surface,
