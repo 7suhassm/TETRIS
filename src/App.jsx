@@ -647,7 +647,39 @@ function TouchControls({
 
 // ── Main ───────────────────────────────────────────────────────────────────
 export default function Tetris() {
-  const [theme, setTheme] = useState("dark");
+  // Read from localStorage on first load, fallback to dark
+  const [theme, setThemeRaw] = useState(() => {
+    try {
+      return localStorage.getItem("tetrix-theme") || "dark";
+    } catch {
+      return "dark";
+    }
+  });
+
+  // Wrap setter to also persist + update document
+  const setTheme = (valOrFn) => {
+    setThemeRaw((prev) => {
+      const next = typeof valOrFn === "function" ? valOrFn(prev) : valOrFn;
+      try {
+        localStorage.setItem("tetrix-theme", next);
+      } catch {}
+      // Force html/body colors immediately so no flash
+      const bg = next === "dark" ? "#0f172a" : "#f0f6ff";
+      document.documentElement.style.background = bg;
+      document.documentElement.style.colorScheme = next;
+      document.body.style.background = bg;
+      return next;
+    });
+  };
+
+  // On mount: apply stored theme to document immediately
+  useEffect(() => {
+    const bg = theme === "dark" ? "#0f172a" : "#f0f6ff";
+    document.documentElement.style.background = bg;
+    document.documentElement.style.colorScheme = theme;
+    document.body.style.background = bg;
+  }, [theme]);
+
   const T = THEMES[theme];
 
   const { w: winW, h: winH } = useWindowSize();
@@ -704,7 +736,10 @@ export default function Tetris() {
     const newScore = R.current.score + pts;
     const newLevel = Math.min(100, Math.floor(newScore / 100) + 1);
     const newLines = R.current.lines + cleared;
-    if (pts > 0) setFloatPts({ pts, ts: Date.now() });
+    if (pts > 0) {
+      setFloatPts({ pts, ts: Date.now() });
+      setTimeout(() => setFloatPts(null), 1200);
+    }
     if (cleared > 0) {
       setFlash(true);
       setTimeout(() => setFlash(false), 200);
@@ -932,7 +967,8 @@ export default function Tetris() {
     @keyframes floatUp{ 0%{opacity:1;transform:translateY(0)} 100%{opacity:0;transform:translateY(-44px)} }
     @keyframes slideUp{ from{transform:translateY(14px);opacity:0} to{transform:translateY(0);opacity:1} }
     * { box-sizing:border-box; }
-    html,body { overscroll-behavior:none; -webkit-overflow-scrolling:touch; }
+    *:not(button):not(span) { transition: background 0.25s ease, border-color 0.25s ease, color 0.2s ease, box-shadow 0.25s ease; }
+    html,body { overscroll-behavior:none; -webkit-overflow-scrolling:touch; color-scheme:${theme}; transition: background 0.25s ease; }
     button { outline:none; }
   `;
 
